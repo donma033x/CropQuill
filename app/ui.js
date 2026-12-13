@@ -468,10 +468,10 @@ copy.addEventListener('click',async()=>{
 });
 
 async function receiveCapture(code){
-  fields.title.textContent='框选截图中的文字';
-  fields.intro.textContent='点击插件图标或按截图快捷键时，只截取当前可见网页。截图和文字仅留在本机。';
+  fields.title.textContent='识别网页截图';
+  fields.intro.textContent='截图来自当前网页可见区域。选错了？切回原网页，再按快捷键或点击插件图标重选。';
   if (code!=='ready'){
-    statusLine(code==='restricted'?'此页面不支持截图。请在普通 HTTP(S) 网页上点击插件图标或按截图快捷键。':code==='changed'?'截图期间当前页面已切换。未使用任何截图，请回到原网页重试。':'浏览器未允许截图。请在可见的普通网页上重试，或直接选择图片。',true);
+    statusLine(code==='restricted'?'此页面不允许框选截图。请在普通网页上重试，或用系统截图后在此粘贴／选择图片。':code==='changed'?'截图期间当前页面已切换。未使用任何截图，请回到原网页重试。':'浏览器未允许截图。请在可见的普通网页上重试，或直接选择图片。',true);
     return;
   }
   const token=location.hash.slice(1);
@@ -485,9 +485,21 @@ async function receiveCapture(code){
     // Local data URI only, read directly without adding it to DOM or using fetch.
     const encoded=incoming.png.split(',')[1];
     const raw=Uint8Array.fromBase64?Uint8Array.fromBase64(encoded):Uint8Array.from(atob(encoded),c=>c.charCodeAt(0));
-    const bitmap=await checkBitmap(new Blob([raw],{type:'image/png'}));
+    let bitmap=await checkBitmap(new Blob([raw],{type:'image/png'}));
+    if(!incoming.box?.full){
+      const {x,y,w,h}=incoming.box;
+      const [vw,vh]=incoming.geometry;
+      const sx=bitmap.width/vw,sy=bitmap.height/vh;
+      const l=Math.floor(x*sx),top=Math.floor(y*sy);
+      const r=Math.min(bitmap.width,Math.ceil((x+w)*sx)),b=Math.min(bitmap.height,Math.ceil((y+h)*sy));
+      let cropped;
+      try { cropped=await createImageBitmap(bitmap,l,top,r-l,b-top); }
+      finally { bitmap.close(); }
+      bitmap=cropped;
+    }
     if (requested!==pickSeq){bitmap.close();return;}
-    swap(bitmap,true);statusLine(advancedOn()?'拖动框选要识别的文字，再点击「发送选区识别」。':'拖动框选要识别的文字，再点击「识别选区」。');
+    swap(bitmap,false);
+    statusLine(incoming.box.full?'已选整个可见网页。请核对图片，再点击「识别文字」。':'已选网页区域。请核对图片，再点击「识别文字」。');
   } catch {if(requested===pickSeq)statusLine('截图未打开或已失效。请回到网页，通过插件图标或快捷键再截一次。',true);}
   finally {if(requested===pickSeq){loading=false;buttons();}}
 }

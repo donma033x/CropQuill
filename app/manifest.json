@@ -1,10 +1,11 @@
 {
   "manifest_version": 3,
   "name": "内网 OCR · 截图识字",
-  "version": "1.2.0",
-  "description": "点击图标后截取当前可见页，框选并在本机用 CPU 识字；可选连自管的内网识别服务。",
+  "version": "1.2.1",
+  "description": "点击图标或按快捷键，在当前网页框选或截取可见画面，再手动识字。",
   "permissions": [
-    "activeTab"
+    "activeTab",
+    "scripting"
   ],
   "optional_host_permissions": [
     "https://*/*",
