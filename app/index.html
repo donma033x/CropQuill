@@ -18,7 +18,7 @@
       <div class="brand"><span class="logo" aria-hidden="true">▣</span> 内网 OCR</div>
       <div class="tag"><span aria-hidden="true"></span> <span id="engine-note">本机处理 · CPU 线程自动选择</span></div>
       <h1 id="title">图片转文字</h1>
-      <p id="intro">粘贴或选择图片，再识别和复制。图片与文字不会上传。</p>
+      <p id="intro">粘贴、拖入或选择图片后会打开大图：缩放查看细节，框选识别选区，或识别整张图片。图片与文字不会上传。</p>
     </header>
     <details class="settings" id="capture-shortcuts" hidden>
       <summary>截图快捷键 · <span id="capture-shortcut-status" aria-live="polite">读取中…</span></summary>
@@ -70,6 +70,7 @@
         </div>
         <div class="actions">
           <button id="run" class="primary" type="button" disabled>识别文字</button>
+          <button id="reopen" class="outline" type="button" disabled>放大查看与框选</button>
           <button id="clear" class="outline" type="button" disabled>清空</button>
         </div>
       </section>
@@ -82,6 +83,28 @@
     <div id="status" role="status" aria-live="polite">等待图片</div>
     <footer><span>PP-OCRv5 mobile · ONNX Runtime Web / WASM</span><span>关闭页面即清除工作区</span></footer>
   </main>
+  <div class="dialog-backdrop workbench-backdrop" id="workbench" hidden>
+    <div class="workbench" role="dialog" aria-modal="true" aria-labelledby="work-title">
+      <div class="work-head">
+        <h2 id="work-title">大图查看与框选</h2>
+        <span class="detail" id="work-info"></span>
+        <div class="zoom-controls" role="group" aria-label="缩放">
+          <button id="work-zoom-out" class="outline" type="button" aria-label="缩小">−</button>
+          <span id="work-zoom-label" class="zoom-label">100%</span>
+          <button id="work-zoom-in" class="outline" type="button" aria-label="放大">＋</button>
+          <button id="work-zoom-fit" class="outline" type="button">适应窗口</button>
+          <button id="work-zoom-100" class="outline" type="button">实际大小</button>
+        </div>
+      </div>
+      <p class="sub" id="work-hint">拖动框选要识别的文字；用按钮或 Ctrl + 滚轮缩放查看细节。Esc 清除选区，没有选区时再按 Esc 返回。</p>
+      <div class="work-viewport" id="work-viewport"><canvas id="work-canvas" aria-label="图片大图，可拖动框选"></canvas></div>
+      <div class="actions work-actions">
+        <button id="work-run-crop" class="primary" type="button" disabled>识别选区</button>
+        <button id="work-run-full" class="outline" type="button">整张图片本机识别</button>
+        <button id="work-back" class="outline" type="button">返回</button>
+      </div>
+    </div>
+  </div>
   <div class="dialog-backdrop" id="disclosure" hidden>
     <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="disclosure-title">
       <h2 id="disclosure-title">发送到内网服务识别？</h2>

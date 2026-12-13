@@ -5,7 +5,7 @@ from pathlib import Path
 from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
 
 base = Path(__file__).resolve().parent.parent
-name = 'Intranet-OCR-1.2.1'
+name = 'Intranet-OCR-1.2.2'
 mode = sys.argv[1] if len(sys.argv) > 1 else 'full'
 out = Path(sys.argv[2]).resolve() if len(sys.argv) > 2 else base.parent
 if mode not in {'full', 'app', 'models', 'server'} or out == base or base in out.parents:

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "内网 OCR · 截图识字",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "description": "点击图标或按快捷键，在当前网页框选或截取可见画面，再手动识字。",
   "permissions": [
     "activeTab",

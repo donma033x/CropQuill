@@ -19,3 +19,15 @@
 .dialog p{font-size:.9rem;line-height:1.6;color:var(--ink)}
 .dest-line{font-weight:700;color:var(--accent-dark);overflow-wrap:anywhere}
 .check{display:flex;gap:8px;align-items:flex-start;font-size:.86rem;color:var(--dim)}
+/* 1.3 大图工作台：粘贴、拖入或选择图片后统一打开的大图查看与框选 */
+.workbench-backdrop{z-index:10;padding:10px}
+.workbench{background:#fff;border-radius:14px;width:min(1180px,97vw);height:min(94vh,920px);padding:14px 16px;display:flex;flex-direction:column;gap:10px;box-shadow:0 12px 44px rgba(9,26,22,.28)}
+.work-head{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.work-head h2{font-size:1.05rem}
+.zoom-controls{display:flex;gap:6px;align-items:center;margin-left:auto;flex-wrap:wrap}
+.zoom-controls button{padding:5px 10px;min-height:32px}
+.zoom-label{min-width:54px;text-align:center;font-variant-numeric:tabular-nums;font-size:.86rem;font-weight:700;color:var(--accent-dark)}
+.work-viewport{flex:1;min-height:140px;overflow:auto;border:1px solid var(--line);border-radius:10px;background:#eff3f1;padding:6px}
+#work-canvas{max-width:none;max-height:none;cursor:crosshair}
+.work-actions{margin-top:0}
+@media(max-width:760px){.workbench{width:100%;height:96vh;padding:10px}.zoom-controls{margin-left:0}}

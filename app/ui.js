@@ -5,12 +5,15 @@ import {
 
 const $=id=>document.getElementById(id);
 const extension=Boolean(globalThis.chrome?.runtime?.id);
-const fields=Object.fromEntries(['title','intro','drop','choose','file','stage','preview','crop-hint','image-info','stats','run','copy','clear','result','status','engine-note','settings','set-recipient','set-endpoint','set-token','set-save','set-test','set-clear','set-reset-disclosure','set-status','set-model','mode-row','mode-local','mode-advanced','dest-chip','disclosure','disclosure-dest','disclosure-remember','disclosure-ok','disclosure-cancel'].map(id=>[id,$(id)]));
+const fields=Object.fromEntries(['title','intro','drop','choose','file','stage','preview','crop-hint','image-info','stats','run','reopen','copy','clear','result','status','engine-note','settings','set-recipient','set-endpoint','set-token','set-save','set-test','set-clear','set-reset-disclosure','set-status','set-model','mode-row','mode-local','mode-advanced','dest-chip','disclosure','disclosure-dest','disclosure-remember','disclosure-ok','disclosure-cancel','workbench','work-info','work-zoom-out','work-zoom-in','work-zoom-fit','work-zoom-100','work-zoom-label','work-viewport','work-canvas','work-run-crop','work-run-full','work-back'].map(id=>[id,$(id)]));
 const {drop,choose,file,stage,preview,run,copy,clear,result,status}=fields;
 const pctx=preview.getContext('2d');
+const wcanvas=fields['work-canvas'];
+const wctx=wcanvas.getContext('2d');
 const clock=new Intl.NumberFormat('zh-CN',{minimumFractionDigits:2,maximumFractionDigits:2});
 const sizes=new Set(['image/png','image/jpeg','image/webp','image/bmp','image/x-ms-bmp']);
 let image=null, cropMode=false, selection=null, pointer=null, beforeDrag=null;
+let workOpen=false, workFit=true, workZoom=1;
 let worker=null, job=null, seq=0, pickSeq=0, loading=false;
 
 // ---- 高级识别（内网服务）状态。默认 local；新开工作区始终回本机识别。 ----
@@ -58,14 +61,17 @@ function refreshAdvancedUI(){
     fields['engine-note'].title='';
   }
   run.textContent=advancedOn()?'发送选区识别':cropMode?'识别选区':'识别文字';
+  if(workOpen){paintWork();workButtons();}
   buttons();
 }
 function buttons(){
   const locked=Boolean(job||loading);
   choose.disabled=locked;
   run.disabled=locked||!image||((cropMode||advancedOn())&&!selection);
+  fields.reopen.disabled=locked||!image;
   clear.disabled=(!image&&!job&&!loading&&!result.value);
   copy.disabled=locked||!result.value;
+  if(workOpen)workButtons();
 }
 function setCrop(on){
   cropMode=on;
@@ -96,7 +102,7 @@ function paint(){
   pctx.lineWidth=3;pctx.strokeStyle='#063a31';pctx.strokeRect(x,y,cw,ch);
   pctx.lineWidth=1.5;pctx.strokeStyle='#6cf6d6';pctx.strokeRect(x,y,cw,ch);
 }
-window.addEventListener('resize',()=>{if(image)resizePreview();});
+window.addEventListener('resize',()=>{if(image)resizePreview();if(workOpen&&workFit)applyZoom();});
 function swap(bitmap,cropping=false){
   image?.close();image=bitmap;setCrop(cropping);selection=null;pointer=null;
   stage.hidden=false;drop.hidden=true;
@@ -110,6 +116,7 @@ function reset(){
   pickSeq++; loading=false;
   if (job) {clearTimeout(job.timer);clearTimeout(job.initTimer);worker?.terminate();worker=null;job=null;}
   image?.close();image=null;setCrop(false);selection=null;pointer=null;beforeDrag=null;
+  workOpen=false;fields.workbench.hidden=true;wcanvas.width=1;wcanvas.height=1;
   stage.hidden=true;drop.hidden=false;preview.width=1;preview.height=1;
   result.value='';fields['image-info'].textContent=fields.stats.textContent='';file.value='';
   adv.mode='local';adv.shownThisWorkspace.clear(); // 清空即新工作区，回本机默认
@@ -139,7 +146,8 @@ async function loadFile(blob){
     const bitmap=await checkBitmap(blob);
     if (current!==pickSeq) {bitmap.close();return;}
     swap(bitmap);
-    statusLine(advancedOn()?'图片已就绪。框选后点击「发送选区识别」。':'图片已就绪。点击「识别文字」。');
+    statusLine(advancedOn()?'图片已就绪。在大图中框选后点「发送选区识别」，只发送选区像素。':'图片已就绪。在大图中框选后点「识别选区」，或点「整张图片本机识别」。');
+    openWorkbench();
   } catch (error) {
     if(current===pickSeq)statusLine(error?.message?.startsWith('图片尺寸')?error.message:blobFailure,true);
   } finally {if(current===pickSeq){loading=false;buttons();}}
@@ -203,6 +211,159 @@ preview.addEventListener('keydown',e=>{
   paint();sizeHint();buttons();statusLine(advancedOn()?'选区已就绪。点击「发送选区识别」。':'选区已就绪。点击「识别选区」。');
 });
 
+// ---- 大图工作台：粘贴、拖入或选择图片后统一打开。缩放查看细节，框选选区，或整张本机识别。 ----
+const ZOOM_STEPS=[0.1,0.15,0.2,0.25,0.33,0.5,0.67,0.8,1,1.25,1.5,2,3,4,6,8];
+function maxZoom(){
+  // 画布有像素上限；超大图片限制最大缩放，避免画布分配失败。
+  return Math.min(8,15000/image.width,15000/image.height,200000000/(image.width*image.height));
+}
+function fitZoom(){
+  const vp=fields['work-viewport'];
+  const w=Math.max(1,vp.clientWidth-14),h=Math.max(1,vp.clientHeight-14);
+  return clamp(Math.min(w/image.width,h/image.height),0.05,maxZoom());
+}
+function workInfo(){
+  fields['work-info'].textContent=selection?`选区 ${selection.w} × ${selection.h} px · 图片 ${image.width} × ${image.height} px`:`图片 ${image.width} × ${image.height} px`;
+}
+function paintWork(){
+  if(!image||!workOpen)return;
+  const w=wcanvas.width,h=wcanvas.height;
+  wctx.imageSmoothingEnabled=workZoom<1;
+  wctx.clearRect(0,0,w,h);
+  wctx.fillStyle='#fff';wctx.fillRect(0,0,w,h);
+  wctx.drawImage(image,0,0,w,h);
+  if(!selection)return;
+  const x=selection.x/image.width*w,y=selection.y/image.height*h;
+  const cw=selection.w/image.width*w,ch=selection.h/image.height*h;
+  wctx.fillStyle='rgba(0, 33, 28, .52)';
+  wctx.fillRect(0,0,w,y);wctx.fillRect(0,y+ch,w,h-y-ch);
+  wctx.fillRect(0,y,x,ch);wctx.fillRect(x+cw,y,w-x-cw,ch);
+  wctx.lineWidth=3;wctx.strokeStyle='#063a31';wctx.strokeRect(x,y,cw,ch);
+  wctx.lineWidth=1.5;wctx.strokeStyle='#6cf6d6';wctx.strokeRect(x,y,cw,ch);
+}
+function workButtons(){
+  const ok=Boolean(image&&selection&&selection.w>=12&&selection.h>=12);
+  fields['work-run-crop'].disabled=!ok||Boolean(job)||loading;
+  fields['work-run-full'].disabled=!image||Boolean(job)||loading;
+  fields['work-run-crop'].textContent=advancedOn()?'发送选区识别':'识别选区';
+}
+function applyZoom(){
+  if(!image)return;
+  if(workFit)workZoom=fitZoom();
+  wcanvas.width=Math.max(1,Math.round(image.width*workZoom));
+  wcanvas.height=Math.max(1,Math.round(image.height*workZoom));
+  fields['work-zoom-label'].textContent=`${Math.round(workZoom*100)}%`;
+  paintWork();
+}
+function viewAnchor(cx,cy){
+  const rect=wcanvas.getBoundingClientRect(),vr=fields['work-viewport'].getBoundingClientRect();
+  return {fx:clamp((cx-rect.left)/rect.width,0,1),fy:clamp((cy-rect.top)/rect.height,0,1),ox:cx-vr.left,oy:cy-vr.top};
+}
+function restoreAnchor(a){
+  const vp=fields['work-viewport'];
+  vp.scrollLeft=Math.max(0,a.fx*wcanvas.width+6-a.ox);
+  vp.scrollTop=Math.max(0,a.fy*wcanvas.height+6-a.oy);
+}
+function stepZoom(dir){
+  const z=workFit?fitZoom():workZoom;
+  if(dir>0){for(const s of ZOOM_STEPS)if(s>z*1.02)return Math.min(s,maxZoom());return maxZoom();}
+  for(let i=ZOOM_STEPS.length-1;i>=0;i--)if(ZOOM_STEPS[i]<z*0.98)return ZOOM_STEPS[i];
+  return 0.05;
+}
+function changeZoom(next,anchor){
+  const vp=fields['work-viewport'];
+  if(!anchor){const r=vp.getBoundingClientRect();anchor=viewAnchor(r.left+r.width/2,r.top+r.height/2);}
+  workFit=false;workZoom=clamp(next,0.05,maxZoom());
+  applyZoom();restoreAnchor(anchor);
+}
+function openWorkbench(){
+  if(!image||job)return;
+  workOpen=true;workFit=true;
+  fields.workbench.hidden=false;
+  applyZoom();workInfo();workButtons();
+  wcanvas.tabIndex=0;
+  wcanvas.focus({preventScroll:true});
+}
+function closeWorkbench(keepSelection=false){
+  workOpen=false;
+  fields.workbench.hidden=true;
+  wcanvas.removeAttribute('tabindex');
+  if(!keepSelection&&selection){selection=null;paint();sizeHint();buttons();}
+}
+function wpoint(e){
+  const rect=wcanvas.getBoundingClientRect();
+  return {x:clamp(Math.round((e.clientX-rect.left)/rect.width*image.width),0,image.width),y:clamp(Math.round((e.clientY-rect.top)/rect.height*image.height),0,image.height)};
+}
+function wupdate(e){
+  const p=wpoint(e);
+  selection={x:Math.min(pointer.x,p.x),y:Math.min(pointer.y,p.y),w:Math.abs(pointer.x-p.x),h:Math.abs(pointer.y-p.y)};
+  paintWork();workInfo();
+}
+wcanvas.addEventListener('pointerdown',e=>{
+  if(!workOpen||!image||job||loading||pointer||e.button!==0)return;
+  beforeDrag=selection;pointer={...wpoint(e),id:e.pointerId};wcanvas.setPointerCapture(e.pointerId);wupdate(e);
+  fields['work-run-crop'].disabled=true;
+});
+wcanvas.addEventListener('pointermove',e=>{if(pointer?.id===e.pointerId)wupdate(e);});
+wcanvas.addEventListener('pointerup',e=>{
+  if(pointer?.id!==e.pointerId)return;
+  wupdate(e);pointer=null;beforeDrag=null;
+  if(selection.w<12||selection.h<12){selection=null;statusLine('选区太小，请重新框选（至少 12 × 12 像素）。',true);}
+  else statusLine(advancedOn()?'选区已就绪。点击「发送选区识别」。':'选区已就绪。点击「识别选区」。');
+  paintWork();workInfo();workButtons();
+});
+function wcancelDrag(e){if(pointer?.id!==e.pointerId)return;pointer=null;selection=beforeDrag;beforeDrag=null;paintWork();workInfo();workButtons();}
+wcanvas.addEventListener('pointercancel',wcancelDrag);
+wcanvas.addEventListener('lostpointercapture',wcancelDrag);
+wcanvas.addEventListener('keydown',e=>{
+  if(!workOpen||!image||job||pointer)return;
+  if(e.key==='Escape'){
+    e.preventDefault();
+    if(selection){selection=null;paintWork();workInfo();workButtons();statusLine('已清除选区。');}
+    else{closeWorkbench();statusLine(image?(advancedOn()?'已返回。仍可在小图上框选后发送，或重新打开大图。':'已返回。可点「识别文字」识别整张图片，或重新打开大图。'):'已返回。');}
+    return;
+  }
+  if(e.ctrlKey&&(e.key==='+'||e.key==='=')){e.preventDefault();changeZoom(stepZoom(1));return;}
+  if(e.ctrlKey&&e.key==='-'){e.preventDefault();changeZoom(stepZoom(-1));return;}
+  if(e.ctrlKey&&e.key==='0'){e.preventDefault();workFit=true;applyZoom();return;}
+  const moves={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]};
+  if(!moves[e.key])return;
+  e.preventDefault();
+  const [dx,dy]=moves[e.key];
+  const step=e.altKey?1:12;
+  if(!selection)selection={x:0,y:0,w:Math.max(12,Math.round(image.width*0.3)),h:Math.max(12,Math.round(image.height*0.25))};
+  if(e.shiftKey){selection.w=clamp(selection.w+dx*step,12,image.width-selection.x);selection.h=clamp(selection.h+dy*step,12,image.height-selection.y);}
+  else{selection.x=clamp(selection.x+dx*step,0,image.width-selection.w);selection.y=clamp(selection.y+dy*step,0,image.height-selection.h);}
+  paintWork();workInfo();workButtons();
+  statusLine(advancedOn()?'选区已就绪。点击「发送选区识别」。':'选区已就绪。点击「识别选区」。');
+});
+fields['work-viewport'].addEventListener('wheel',e=>{
+  if(!workOpen||!e.ctrlKey)return;
+  e.preventDefault();
+  changeZoom(stepZoom(e.deltaY<0?1:-1),viewAnchor(e.clientX,e.clientY));
+},{passive:false});
+fields['work-zoom-in'].addEventListener('click',()=>changeZoom(stepZoom(1)));
+fields['work-zoom-out'].addEventListener('click',()=>changeZoom(stepZoom(-1)));
+fields['work-zoom-fit'].addEventListener('click',()=>{workFit=true;applyZoom();});
+fields['work-zoom-100'].addEventListener('click',()=>changeZoom(1));
+fields['work-back'].addEventListener('click',()=>{
+  closeWorkbench();
+  statusLine(image?(advancedOn()?'已返回。仍可在小图上框选后发送，或重新打开大图。':'已返回。可点「识别文字」识别整张图片，或重新打开大图。'):'已返回。');
+});
+fields['work-run-crop'].addEventListener('click',()=>{
+  if(!selection||selection.w<12||selection.h<12)return;
+  closeWorkbench(true);
+  void startRecognition();
+});
+fields['work-run-full'].addEventListener('click',()=>{
+  closeWorkbench();
+  void startFullLocal();
+});
+fields.reopen.addEventListener('click',()=>{
+  openWorkbench();
+  if(workOpen)statusLine(advancedOn()?'大图已打开。框选后点击「发送选区识别」。':'大图已打开。框选后点「识别选区」，或点「整张图片本机识别」。');
+});
+
 function fail(message){
   if(job){clearTimeout(job.timer);clearTimeout(job.initTimer);}
   worker?.terminate();worker=null;job=null;
@@ -251,7 +412,7 @@ function getWorker(){
   });
   return worker;
 }
-run.addEventListener('click',async()=>{
+async function startRecognition(){
   if(!image||job||loading||pointer||((cropMode||advancedOn())&&!selection))return;
   const id=++seq;
   job={id,start:performance.now(),timer:setTimeout(()=>fail(advancedOn()?'高级识别超过 120 秒，已停止。未自动重发。':'识别超过 90 秒，已停止。请尝试缩小图片范围。'),advancedOn()?120000:90000)};
@@ -259,7 +420,7 @@ run.addEventListener('click',async()=>{
   if(advancedOn()){await submitAdvanced(job);return;}
   statusLine('正在准备本地模型，首次识别可能稍慢…');
   try {
-    if(cropMode){
+    if(selection){
       const {x,y,w,h}=selection;
       const cropped=await createImageBitmap(image,x,y,w,h);
       if(job?.id!==id){cropped.close();return;}
@@ -267,7 +428,19 @@ run.addEventListener('click',async()=>{
     }
     await submit(job);
   } catch {if(job?.id===id)fail('无法启动本地识别。请试试更小的区域，或检查浏览器和资源文件。');}
-});
+}
+run.addEventListener('click',()=>void startRecognition());
+// 整张图片本机识别：即使已选高级模式，也只在本机运行，不上传任何像素。
+async function startFullLocal(){
+  if(!image||job||loading)return;
+  selection=null;paint();sizeHint();buttons();
+  const id=++seq;
+  job={id,start:performance.now(),timer:setTimeout(()=>fail('识别超过 90 秒，已停止。请尝试缩小图片范围。'),90000)};
+  result.value='';fields.stats.textContent='';buttons();
+  statusLine(advancedOn()?'正在本机识别整张图片，不上传。首次识别可能稍慢…':'正在准备本地模型，首次识别可能稍慢…');
+  try {await submit(job);}
+  catch {if(job?.id===id)fail('无法启动本地识别。请试试更小的区域，或检查浏览器和资源文件。');}
+}
 async function submit(active){
   let transfer;
   try {
