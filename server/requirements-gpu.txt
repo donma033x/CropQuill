@@ -1,0 +1,8 @@
+# Server-side only; the Web/extension clients stay fully offline and need none of this.
+# Install into a dedicated venv: python3 -m venv venv && venv/bin/pip install -r requirements.txt
+fastapi==0.162.5
+uvicorn[standard]==0.54.0
+onnxruntime-gpu==1.32.0    # Requires compatible NVIDIA CUDA/cuDNN on the host.
+pyyaml==6.0.2               # scripts/fetch_models.py 解析官方 inference.yml 用
+numpy==2.2.6
+pillow==12.3.0

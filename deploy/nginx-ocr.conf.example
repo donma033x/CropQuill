@@ -1,0 +1,90 @@
+# 内网 OCR 1.2.0 部署参考。两套方案任选；证书必须由客户端浏览器信任。
+# 修改路径/域名后先 nginx -t 校验。仅用于内网。
+
+# 方案 A：纯静态站（只提供本机识别，无高级模式）。
+# Put a copy of app/ at /srv/intranet-ocr/app. Replace host and certificate paths.
+server {
+    listen 443 ssl;
+    server_name ocr.intranet.example;
+    ssl_certificate /etc/nginx/tls/ocr.intranet.example.fullchain.pem;
+    ssl_certificate_key /etc/nginx/tls/ocr.intranet.example.key;
+
+    root /srv/intranet-ocr/app;
+    index index.html;
+    autoindex off;
+    default_type application/octet-stream;
+    types {
+        text/html html;
+        text/css css;
+        text/javascript js mjs;
+        application/wasm wasm;
+        application/json json;
+        application/octet-stream onnx;
+        image/png png;
+    }
+    add_header X-Content-Type-Options nosniff always;
+    add_header Referrer-Policy no-referrer always;
+    # Keep both headers for Web WASM threads. Without them, OCR still runs with one thread.
+    add_header Cross-Origin-Opener-Policy same-origin always;
+    add_header Cross-Origin-Embedder-Policy require-corp always;
+    # connect-src 允许 https: 是为用户自填的内网 HTTPS 识别服务；如只跑本机识别可收回 'self'。
+    add_header Content-Security-Policy "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self' https:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" always;
+    add_header Cache-Control "no-cache" always;
+    location = /capture.js { return 404; }
+    location = /manifest.json { return 404; }
+    location / {
+        limit_except GET { deny all; }
+        try_files $uri $uri/ =404;
+    }
+}
+
+# 方案 B：同源网关 = 静态站 + /v1/ 反向代理到识别服务。
+# 同源部署下网页不需要 CORS，浏览器的私网访问预检也不会触发；仍然保留来源收紧。
+server {
+    listen 443 ssl;
+    server_name ocr.intranet.example;
+    ssl_certificate /etc/nginx/tls/ocr.intranet.example.fullchain.pem;
+    ssl_certificate_key /etc/nginx/tls/ocr.intranet.example.key;
+
+    root /srv/intranet-ocr/app;
+    index index.html;
+    autoindex off;
+    default_type application/octet-stream;
+    types {
+        text/html html;
+        text/css css;
+        text/javascript js mjs;
+        application/wasm wasm;
+        application/json json;
+        application/octet-stream onnx;
+        image/png png;
+    }
+    add_header X-Content-Type-Options nosniff always;
+    add_header Referrer-Policy no-referrer always;
+    add_header Cross-Origin-Opener-Policy same-origin always;
+    add_header Cross-Origin-Embedder-Policy require-corp always;
+    add_header Content-Security-Policy "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self' https:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" always;
+    add_header Cache-Control "no-cache" always;
+
+    client_max_body_size 9m;           # 与服务 OCR_MAX_BYTES 对齐并略余量
+    location = /capture.js { return 404; }
+    location = /manifest.json { return 404; }
+
+    # 只放行固定的 API 路径；组织认证授权（SSO/mTLS/IP 白名单）加在这一层。
+    location ~ ^/v1/(health|info|ocr)$ {
+        limit_except GET POST { deny all; }
+        proxy_pass http://127.0.0.1:9000;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For "";
+        proxy_set_header Authorization $http_authorization;   # 原样透传 Bearer
+        proxy_request_buffering on;
+        proxy_read_timeout 70s;        # 略大于服务 OCR_TIMEOUT_S
+        proxy_redirect off;            # 不向客户端制造跳转
+    }
+    location /v1/ { return 404; }      # 其余 /v1/ 路径一律 404
+    location / {
+        limit_except GET { deny all; }
+        try_files $uri $uri/ =404;
+    }
+}

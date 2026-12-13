@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!-- connect-src 在 'self' 之外允许 https:（及本机回环），是为了让用户在设置里
+       自填的内网 HTTPS 识别服务可达；其余指令保持收紧。 -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self' https: http://127.0.0.1:* http://localhost:*; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <link rel="icon" href="./icons/32.png">
+  <title>内网 OCR · 本地识字</title>
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./ui.js"></script>
+</head>
+<body>
+  <main>
+    <header class="hero">
+      <div class="brand"><span class="logo" aria-hidden="true">▣</span> 内网 OCR</div>
+      <div class="tag"><span aria-hidden="true"></span> <span id="engine-note">本机处理 · CPU 线程自动选择</span></div>
+      <h1 id="title">图片转文字</h1>
+      <p id="intro">粘贴或选择图片，再识别和复制。图片与文字不会上传。</p>
+    </header>
+    <details class="settings" id="capture-shortcuts" hidden>
+      <summary>截图快捷键 · <span id="capture-shortcut-status" aria-live="polite">读取中…</span></summary>
+      <div class="settings-body">
+        <p class="sub" id="capture-shortcut-hint"></p>
+        <div class="actions"><button class="outline" id="capture-shortcut-edit" type="button">打开浏览器快捷键设置</button></div>
+        <p class="sub" id="capture-shortcut-url"></p>
+      </div>
+    </details>
+    <details class="settings" id="settings">
+      <summary>高级识别（内网服务）设置</summary>
+      <div class="settings-body">
+        <p class="sub">默认始终是本机识别，不上传任何数据。填写并保存内网服务地址后，才可以选择「高级识别」：每次都要先框选，再主动点击发送，只把选区像素发往该服务。服务地址用 HTTPS；http:// 仅限 127.0.0.1 / localhost 本机测试。</p>
+        <div class="field"><label for="set-recipient">接收方名称</label>
+          <input id="set-recipient" type="text" placeholder="例如：信息科 OCR 服务" maxlength="80" autocomplete="off"></div>
+        <div class="field"><label for="set-endpoint">服务地址</label>
+          <input id="set-endpoint" type="text" placeholder="https://ocr.intranet.example" spellcheck="false" autocomplete="off"></div>
+        <div class="field"><label for="set-token">访问令牌（可选；仅本次会话，不会保存）</label>
+          <input id="set-token" type="password" autocomplete="off"></div>
+        <div class="actions">
+          <button id="set-save" class="primary" type="button">保存设置</button>
+          <button id="set-test" class="outline" type="button" disabled>测试连接</button>
+          <button id="set-clear" class="outline" type="button" disabled>清除设置</button>
+          <button id="set-reset-disclosure" class="outline" type="button">重置上传提示</button>
+        </div>
+        <p class="sub" id="set-status" role="status"></p>
+        <p class="sub" id="set-model" hidden></p>
+      </div>
+    </details>
+    <div class="columns">
+      <section class="panel" aria-labelledby="input-title">
+        <div class="section-head"><span class="step">01</span><h2 id="input-title">图片</h2><span class="detail" id="image-info"></span></div>
+        <div class="drop" id="drop">
+          <div class="drop-art" aria-hidden="true">＋</div>
+          <p><strong>拖入图片，或按 Ctrl / ⌘ + V 粘贴</strong></p>
+          <p class="sub">支持 PNG、JPEG、WebP、BMP，最多 20 MiB</p>
+          <button id="choose" type="button" class="outline">选择图片</button>
+          <input id="file" hidden type="file" accept="image/png,image/jpeg,image/webp,image/bmp,image/x-ms-bmp">
+        </div>
+        <div class="stage" id="stage" hidden>
+          <div class="canvas-frame"><canvas id="preview" aria-label="图片预览"></canvas></div>
+          <p id="crop-hint" class="sub" hidden>拖动框选文字。键盘用户可按 Tab 选中预览，用方向键移动选区，按住 Shift 调整大小。</p>
+        </div>
+        <div class="mode" id="mode-row" hidden>
+          <span class="sub">识别方式：</span>
+          <button id="mode-local" class="mode-btn active" type="button">本机识别</button>
+          <button id="mode-advanced" class="mode-btn" type="button" disabled>高级识别</button>
+          <span class="dest" id="dest-chip" hidden></span>
+        </div>
+        <div class="actions">
+          <button id="run" class="primary" type="button" disabled>识别文字</button>
+          <button id="clear" class="outline" type="button" disabled>清空</button>
+        </div>
+      </section>
+      <section class="panel" aria-labelledby="output-title">
+        <div class="section-head"><span class="step">02</span><h2 id="output-title">识别结果</h2><span class="detail" id="stats"></span></div>
+        <textarea id="result" rows="9" readonly spellcheck="false" aria-label="识别结果，可手动选中复制" placeholder="识别后，文字会显示在这里。"></textarea>
+        <div class="actions"><button id="copy" class="outline" type="button" disabled>复制文字</button></div>
+      </section>
+    </div>
+    <div id="status" role="status" aria-live="polite">等待图片</div>
+    <footer><span>PP-OCRv5 mobile · ONNX Runtime Web / WASM</span><span>关闭页面即清除工作区</span></footer>
+  </main>
+  <div class="dialog-backdrop" id="disclosure" hidden>
+    <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="disclosure-title">
+      <h2 id="disclosure-title">发送到内网服务识别？</h2>
+      <p id="disclosure-dest" class="dest-line"></p>
+      <p>点击「发送选区识别」后，只把框选的图片像素发往此内网服务。不发送原图、页面地址或文件名；结果以纯文本返回。失败不会自动重发。</p>
+      <label class="check"><input type="checkbox" id="disclosure-remember"> 以后不再提示（仅此接收方和地址，可随时在设置里重置）</label>
+      <div class="actions">
+        <button id="disclosure-ok" class="primary" type="button">继续</button>
+        <button id="disclosure-cancel" class="outline" type="button">取消</button>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

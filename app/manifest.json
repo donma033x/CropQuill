@@ -1,0 +1,42 @@
+{
+  "manifest_version": 3,
+  "name": "内网 OCR · 截图识字",
+  "version": "1.2.0",
+  "description": "点击图标后截取当前可见页，框选并在本机用 CPU 识字；可选连自管的内网识别服务。",
+  "permissions": [
+    "activeTab"
+  ],
+  "optional_host_permissions": [
+    "https://*/*",
+    "http://127.0.0.1/*",
+    "http://localhost/*"
+  ],
+  "action": {
+    "default_title": "截取当前可见页并框选",
+    "default_icon": {
+      "16": "icons/16.png",
+      "32": "icons/32.png"
+    }
+  },
+  "icons": {
+    "16": "icons/16.png",
+    "32": "icons/32.png",
+    "48": "icons/48.png",
+    "128": "icons/128.png"
+  },
+  "background": {
+    "service_worker": "capture.js"
+  },
+  "content_security_policy": {
+    "extension_pages": "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self' https: http://127.0.0.1:* http://localhost:*; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
+  },
+  "commands": {
+    "capture-and-crop": {
+      "suggested_key": {
+        "default": "Ctrl+Shift+Y",
+        "mac": "Command+Shift+Y"
+      },
+      "description": "截取当前可见网页并框选识字"
+    }
+  }
+}
